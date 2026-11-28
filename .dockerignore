@@ -1,0 +1,10 @@
+# Nunca enviar al build: datos personales, secretos ni dependencias locales.
+data/
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+**/dist
+**/.next
+.git
+docs/

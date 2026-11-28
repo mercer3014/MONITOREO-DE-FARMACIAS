@@ -1,0 +1,15 @@
+{
+  "name": "farmacia-monitoreo",
+  "private": true,
+  "packageManager": "pnpm@10.18.3",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev:db": "docker compose up -d db",
+    "build:shared": "pnpm --filter @farmacia/shared build",
+    "dev:backend": "pnpm --filter backend start:dev",
+    "dev:frontend": "pnpm --filter frontend dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck"
+  }
+}

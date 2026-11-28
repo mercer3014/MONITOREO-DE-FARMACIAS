@@ -1,0 +1,268 @@
+@import "tailwindcss";
+
+/*
+ * Sistema de diseño — Monitoreo de Farmacias.
+ * Documentado en docs/sistema-de-diseno.md (raíz del repositorio).
+ * El panel de administración debe reutilizar estos tokens, no definir colores propios.
+ */
+
+@theme {
+  /* Se descarta la paleta por defecto de Tailwind: solo existen los colores del proyecto. */
+  --color-*: initial;
+
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-blanco: #ffffff;
+
+  /* Azul claro de los puntos y grupos del mapa sin nivel. Igual que COLOR_NEUTRO. */
+  --color-punto: #2f8fe8;
+
+  /* Azul marino: texto y superficies oscuras. */
+  --color-marino-950: #07152a;
+  --color-marino-900: #0b1f3a;
+  --color-marino-800: #142c4d;
+  --color-marino-700: #223d63;
+  --color-marino-600: #365176;
+
+  /* Rojo de marca: acciones y acentos. No se usa para pintar puntos sin clasificar. */
+  --color-rojo-800: #7f0b15;
+  --color-rojo-700: #971020;
+  --color-rojo-600: #b3121f;
+  --color-rojo-100: #f6e1e3;
+  --color-rojo-050: #fbf0f1;
+
+  /* Grises azulados (neutros fríos). */
+  --color-gris-050: #f6f8fb;
+  --color-gris-100: #edf1f6;
+  --color-gris-200: #dde3ec;
+  --color-gris-300: #c3ccda;
+  /* 3,4:1 sobre blanco: es el mínimo para el borde de un control. */
+  --color-gris-400: #7e8ba2;
+  --color-gris-500: #64728a;
+  --color-gris-600: #4a5870;
+  --color-gris-700: #36425a;
+
+  /* Niveles de riesgo: reservados para la clasificación. Coinciden con la semilla del backend. */
+  --color-riesgo-rojo: #c1121f;
+  --color-riesgo-amarillo: #e0a100;
+  --color-riesgo-verde: #2d6a4f;
+
+  --font-titular: var(--fuente-titular), "Arial Narrow", sans-serif;
+  --font-texto: var(--fuente-texto), Verdana, sans-serif;
+  --font-sans: var(--fuente-texto), Verdana, sans-serif;
+
+  /* Escala tipográfica. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.9063rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1.0313rem;
+  --text-base--line-height: 1.6;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.55;
+  --text-titulo-3: 1.625rem;
+  --text-titulo-3--line-height: 1.1;
+  --text-titulo-2: clamp(2rem, 1.45rem + 2.2vw, 3rem);
+  --text-titulo-2--line-height: 1.02;
+  --text-titulo-1: clamp(2.75rem, 1.55rem + 5vw, 5.5rem);
+  --text-titulo-1--line-height: 0.94;
+
+  /* Radios con jerarquía: controles, superficies y hojas flotantes. */
+  --radius-*: initial;
+  --radius-control: 6px;
+  --radius-superficie: 10px;
+  --radius-hoja: 18px;
+  --radius-pleno: 999px;
+
+  /* Sombras solo para lo que flota sobre el mapa o sobre la página. */
+  --shadow-*: initial;
+  --shadow-flotante: 0 1px 2px rgb(7 21 42 / 0.14), 0 6px 20px -6px rgb(7 21 42 / 0.28);
+  --shadow-hoja: 0 -10px 32px -12px rgb(7 21 42 / 0.36);
+
+  --ease-salida: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-entrada-salida: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --container-lectura: 68ch;
+  --container-pagina: 76rem;
+}
+
+:root {
+  /* Duraciones: también se usan desde JavaScript a través de lib/movimiento.ts. */
+  --duracion-rapida: 140ms;
+  --duracion-media: 240ms;
+  --duracion-lenta: 420ms;
+  --alto-cabecera: 3.5rem;
+  color-scheme: light;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--color-blanco);
+    color: var(--color-marino-900);
+    font-family: var(--font-texto);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    -webkit-font-smoothing: antialiased;
+    overflow-wrap: break-word;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-titular);
+    font-optical-sizing: auto;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Foco visible en todo elemento interactivo. */
+  :focus-visible {
+    outline: 3px solid var(--color-rojo-600);
+    outline-offset: 2px;
+  }
+
+  /* Sobre superficies marinas el foco rojo no contrasta lo suficiente. */
+  .sobre-marino :focus-visible {
+    outline-color: var(--color-blanco);
+  }
+
+  ::selection {
+    background: var(--color-marino-900);
+    color: var(--color-blanco);
+  }
+
+  button,
+  summary,
+  select,
+  label[for] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@layer components {
+  /* Trama para «sin dato»: se distingue de «sí» y «no» sin depender del color. */
+  .trama-sin-dato {
+    background-color: var(--color-gris-100);
+    background-image: repeating-linear-gradient(
+      135deg,
+      var(--color-gris-400) 0 1.5px,
+      transparent 1.5px 6px
+    );
+  }
+
+  /* Enlace dentro de texto corrido. */
+  .enlace-texto {
+    color: var(--color-rojo-600);
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+  .enlace-texto:hover {
+    color: var(--color-rojo-800);
+    text-decoration-thickness: 2px;
+  }
+
+  /* Texto largo (privacidad, términos). */
+  .prosa {
+    max-width: var(--container-lectura);
+  }
+  .prosa h2 {
+    font-size: var(--text-titulo-3);
+    font-weight: 700;
+    line-height: 1.15;
+    margin-top: 2.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .prosa p,
+  .prosa ul,
+  .prosa ol {
+    margin-bottom: 1rem;
+  }
+  .prosa ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+  .prosa ol {
+    list-style: decimal;
+    padding-left: 1.25rem;
+  }
+  .prosa li {
+    margin-bottom: 0.4rem;
+  }
+  .prosa a {
+    color: var(--color-rojo-600);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
+
+/* Ventana modal nativa. */
+dialog.dialogo {
+  color: inherit;
+}
+dialog.dialogo::backdrop {
+  background: rgb(7 21 42 / 0.55);
+}
+
+/*
+ * Ajustes de los controles de MapLibre al sistema de diseño. Su CSS se carga
+ * después que este archivo, por eso los selectores llevan `body` delante.
+ */
+body .maplibregl-map {
+  font-family: var(--font-texto);
+}
+body .maplibregl-ctrl-attrib {
+  font-size: 0.75rem;
+  color: var(--color-marino-900);
+}
+body .maplibregl-ctrl-attrib a {
+  color: var(--color-marino-900);
+  text-decoration: underline;
+}
+body .maplibregl-canvas:focus-visible {
+  outline: 3px solid var(--color-rojo-600);
+  outline-offset: -3px;
+}
+/*
+ * En móvil la atribución va abajo a la izquierda. Queda por encima de «Lista»
+ * y «Leyenda» (3,5 rem sobre la franja inferior) o de la hoja
+ * (`--margen-atribucion`). El tope la deja debajo del buscador.
+ */
+@media (max-width: 767.98px) {
+  body .maplibregl-ctrl-bottom-left {
+    bottom: min(
+      max(
+        var(--margen-atribucion, 5.25rem),
+        calc(max(0.75rem, env(safe-area-inset-bottom)) + 3.5rem)
+      ),
+      calc(100% - 5.5rem)
+    );
+    max-width: calc(100% - 1rem);
+  }
+  body .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib.maplibregl-compact-show {
+    max-width: calc(100% - 1rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

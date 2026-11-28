@@ -1,0 +1,20 @@
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+data/raw/
+uploads/
+.vercel
+.DS_Store
+
+# Datos y material interno: no van al repositorio público
+database/seeds/*.json
+docs/encargos/
+.claude/
+CLAUDE.local.md
+AGENTS.local.md

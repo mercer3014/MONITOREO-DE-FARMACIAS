@@ -1,0 +1,74 @@
+# Stack de Docker Swarm para el VPS (misma red de Traefik que el resto de proyectos).
+#   set -a; . ./.env; set +a; docker stack deploy -c stack.yml farmacias
+# Las imágenes se construyen en el servidor (ARM64) con deploy/desplegar.sh.
+services:
+  farmacias-db:
+    image: farmacias-db:17-postgis
+    environment:
+      POSTGRES_DB: farmacia_monitoreo
+      POSTGRES_USER: farmacia
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD}
+    volumes:
+      - farmacias-pgdata:/var/lib/postgresql/data
+    networks: [farmacias-interna]
+    deploy:
+      restart_policy: { condition: any }
+      resources:
+        limits: { memory: 768M, cpus: "0.75" }
+
+  farmacias-api:
+    image: farmacias-api:${TAG:?defina TAG}
+    environment:
+      NODE_ENV: production
+      PORT: "3010"
+      DATABASE_URL: postgres://farmacia:${DB_PASSWORD}@farmacias-db:5432/farmacia_monitoreo
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET}
+      CORS_ORIGINS: https://${DOMINIO:?defina DOMINIO}
+    networks: [farmacias-interna, dokploy-network]
+    deploy:
+      restart_policy: { condition: any }
+      resources:
+        limits: { memory: 384M, cpus: "0.5" }
+      labels:
+        - "traefik.enable=true"
+        - "traefik.docker.network=dokploy-network"
+        - "traefik.http.routers.farmacias-api.rule=Host(`${DOMINIO}`) && PathPrefix(`/api`)"
+        - "traefik.http.routers.farmacias-api.entrypoints=websecure"
+        - "traefik.http.routers.farmacias-api.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.farmacias-api.priority=100"
+        - "traefik.http.services.farmacias-api.loadbalancer.server.port=3010"
+
+  farmacias-web:
+    image: farmacias-web:${TAG}
+    environment:
+      API_INTERNAL_URL: http://farmacias-api:3010
+      SITIO_URL: https://${DOMINIO}
+    networks: [farmacias-interna, dokploy-network]
+    deploy:
+      restart_policy: { condition: any }
+      resources:
+        limits: { memory: 512M, cpus: "0.75" }
+      labels:
+        - "traefik.enable=true"
+        - "traefik.docker.network=dokploy-network"
+        - "traefik.http.routers.farmacias-web-http.rule=Host(`${DOMINIO}`) && !PathPrefix(`/.well-known/acme-challenge`)"
+        - "traefik.http.routers.farmacias-web-http.entrypoints=web"
+        - "traefik.http.routers.farmacias-web-http.middlewares=farmacias-https"
+        - "traefik.http.routers.farmacias-web-http.service=farmacias-web"
+        - "traefik.http.middlewares.farmacias-https.redirectscheme.scheme=https"
+        - "traefik.http.middlewares.farmacias-https.redirectscheme.permanent=true"
+        - "traefik.http.routers.farmacias-web.rule=Host(`${DOMINIO}`)"
+        - "traefik.http.routers.farmacias-web.entrypoints=websecure"
+        - "traefik.http.routers.farmacias-web.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.farmacias-web.service=farmacias-web"
+        - "traefik.http.services.farmacias-web.loadbalancer.server.port=3000"
+
+volumes:
+  farmacias-pgdata:
+
+networks:
+  farmacias-interna:
+    driver: overlay
+    attachable: true
+  dokploy-network:
+    external: true

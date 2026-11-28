@@ -1,0 +1,15 @@
+# Base de datos local de desarrollo (PostgreSQL 17 + PostGIS).
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    container_name: farmacia-monitoreo-db
+    environment:
+      POSTGRES_DB: farmacia_monitoreo
+      POSTGRES_USER: farmacia
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-farmacia_local}
+    ports:
+      - "5433:5432"
+    volumes:
+      - farmacia-pgdata:/var/lib/postgresql/data
+volumes:
+  farmacia-pgdata:

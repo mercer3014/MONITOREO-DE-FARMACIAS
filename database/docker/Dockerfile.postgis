@@ -1,0 +1,7 @@
+# PostgreSQL 17 + PostGIS 3 para ARM64 y AMD64.
+# La imagen oficial postgis/postgis no siempre publica ARM64; se parte de postgres:17 (Debian)
+# y se instala el paquete del repositorio PGDG que ya trae esa imagen.
+FROM postgres:17-bookworm
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-17-postgis-3 \
+ && rm -rf /var/lib/apt/lists/*
