@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { FarmaciaAdmin } from "@farmacia/shared";
 import { FormularioFarmacia } from "@/components/admin/FormularioFarmacia";
+import { RequierePermiso } from "@/components/admin/RequierePermiso";
 import { Esqueleto } from "@/components/ui/Esqueleto";
 import type { CaracteristicaCatalogo } from "@/lib/tipos";
 import { obtenerCatalogos } from "@/services/admin/catalogo.service";
@@ -23,6 +24,7 @@ export function PaginaEditarFarmacia({ id }: { id: string }) {
   }, [id]);
 
   return (
+    <RequierePermiso permiso="farmacias.editar">
     <div>
       <h1 className="text-titulo-3 font-bold">
         {farmacia ? `Editar ${farmacia.codigo}` : "Editar farmacia"}
@@ -37,5 +39,6 @@ export function PaginaEditarFarmacia({ id }: { id: string }) {
         )}
       </div>
     </div>
+    </RequierePermiso>
   );
 }

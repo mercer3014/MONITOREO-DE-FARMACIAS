@@ -1,10 +1,12 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { ErrorAplicacion } from '../../common/error-aplicacion.js';
 import type { UsuarioSesion } from '../../models/usuario.model.js';
 import { AuthService } from '../../services/auth.service.js';
 import { COOKIE_ACCESO } from '../cookies.js';
+import { OMITIR_CAMBIO_CONTRASENA } from '../decorators/omitir-cambio-contrasena.decorator.js';
 
 type SolicitudAuth = Request & { cookies?: Record<string, string>; usuario?: UsuarioSesion };
 
@@ -13,6 +15,7 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly auth: AuthService,
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -22,8 +25,24 @@ export class JwtAuthGuard implements CanActivate {
     const sub = await this.leerSujeto(token);
     const usuario = await this.auth.usuarioActual(sub);
     if (!usuario) this.sesionInvalida();
+    if (usuario.debeCambiarContrasena && !this.omiteCambio(context)) {
+      throw new ErrorAplicacion(
+        403,
+        'debe_cambiar_contrasena',
+        'Debes cambiar tu contraseña antes de continuar.',
+      );
+    }
     solicitud.usuario = usuario;
     return true;
+  }
+
+  private omiteCambio(context: ExecutionContext): boolean {
+    return (
+      this.reflector.getAllAndOverride<boolean>(OMITIR_CAMBIO_CONTRASENA, [
+        context.getHandler(),
+        context.getClass(),
+      ]) === true
+    );
   }
 
   private async leerSujeto(token: string): Promise<string> {

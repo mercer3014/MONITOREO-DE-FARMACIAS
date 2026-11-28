@@ -1,6 +1,8 @@
 export { Boton, EnlaceBoton, EnlaceExterno, clasesBoton } from "./Boton";
 export type { VarianteBoton, TamanoBoton } from "./Boton";
 export { Campo } from "./Campo";
+export { CampoSelect } from "./CampoSelect";
+export type { OpcionSelect } from "./CampoSelect";
 export { Dialogo } from "./Dialogo";
 export { Esqueleto, Cargando } from "./Esqueleto";
 export { EstadoVacio } from "./EstadoVacio";

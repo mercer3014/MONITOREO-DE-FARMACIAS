@@ -15,6 +15,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import {
+  campoAdicional,
   caracteristica,
   estadoFarmacia,
   fuenteUbicacion,
@@ -122,4 +123,21 @@ export const foto = pgTable(
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('ix_foto_farmacia').on(t.farmaciaId)],
+);
+
+/** Valor de un campo adicional para una farmacia. Sin fila = sin dato (todos son opcionales). */
+export const farmaciaCampoValor = pgTable(
+  'farmacia_campo_valor',
+  {
+    farmaciaId: uuid('farmacia_id')
+      .notNull()
+      .references(() => farmacia.id, { onDelete: 'cascade' }),
+    campoId: smallint('campo_id')
+      .notNull()
+      .references(() => campoAdicional.id, { onDelete: 'cascade' }),
+    valor: text('valor').notNull(),
+    actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
+    actualizadoPor: uuid('actualizado_por').references(() => usuario.id, { onDelete: 'set null' }),
+  },
+  (t) => [primaryKey({ columns: [t.farmaciaId, t.campoId] })],
 );

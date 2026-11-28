@@ -13,10 +13,13 @@ function usuario(parcial: Partial<UsuarioAuth> = {}): UsuarioAuth {
     correo: 'admin@farmacias.test',
     nombre: 'Admin',
     rol: 'administrador',
+    esSistema: true,
     activo: true,
     contrasenaHash: '',
     intentosFallidos: 0,
     bloqueadoHasta: null,
+    permisos: [],
+    debeCambiarContrasena: false,
     ...parcial,
   };
 }
@@ -32,7 +35,9 @@ describe('AuthService', () => {
     const usuarios = {
       buscarPorCorreo: vi.fn(),
       buscarPorId: vi.fn(),
+      buscarAuthPorId: vi.fn(),
       guardarIntentos: vi.fn(),
+      guardarContrasena: vi.fn(),
       registrarAcceso: vi.fn(),
     };
     const sesiones = {
@@ -41,6 +46,7 @@ describe('AuthService', () => {
       revocar: vi.fn(),
       revocarPorHash: vi.fn(),
       revocarTodas: vi.fn(),
+      revocarOtras: vi.fn(),
       rotar: vi.fn().mockResolvedValue(true),
     };
     const tokens = {
@@ -48,8 +54,9 @@ describe('AuthService', () => {
       nuevoRefresh: vi.fn().mockReturnValue({ token: 'renovar-nuevo', hash: 'hash-nuevo' }),
       hash: (token: string) => createHash('sha256').update(token).digest('hex'),
     };
-    const service = new AuthService(usuarios as never, sesiones as never, tokens as never);
-    return { service, usuarios, sesiones, tokens };
+    const auditoria = { registrar: vi.fn().mockResolvedValue(undefined) };
+    const service = new AuthService(usuarios as never, sesiones as never, tokens as never, auditoria as never);
+    return { service, usuarios, sesiones, tokens, auditoria };
   }
 
   it('bloquea la cuenta al quinto fallo seguido', async () => {
@@ -113,6 +120,9 @@ describe('AuthService', () => {
       nombre: 'Admin',
       correo: 'admin@farmacias.test',
       rol: 'administrador',
+      permisos: [],
+      esSistema: true,
+      debeCambiarContrasena: false,
     });
     expect(sesiones.revocarTodas).not.toHaveBeenCalled();
   });
@@ -168,5 +178,48 @@ describe('AuthService', () => {
     const { service, sesiones } = armar();
     await service.revocarTodas('usuario-1');
     expect(sesiones.revocarTodas).toHaveBeenCalledWith('usuario-1');
+  });
+
+  it('la bitácora de un intento fallido no guarda la contraseña', async () => {
+    const { service, usuarios, auditoria } = armar();
+    const claveMala = 'clave-que-no-debe-guardarse';
+    usuarios.buscarPorCorreo.mockResolvedValue(usuario({ contrasenaHash }));
+
+    await expect(
+      service.iniciar({ correo: 'admin@farmacias.test', contrasena: claveMala }, { ip: '127.0.0.1' }),
+    ).rejects.toMatchObject({ codigo: 'credenciales_invalidas' });
+
+    expect(auditoria.registrar).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accion: 'sesion.fallida',
+        usuarioId: 'usuario-1',
+        datos: { correo: 'admin@farmacias.test' },
+        ip: '127.0.0.1',
+      }),
+    );
+    expect(JSON.stringify(auditoria.registrar.mock.calls)).not.toContain(claveMala);
+  });
+
+  it('cambiar la contraseña no deja la clave ni el hash en la bitácora', async () => {
+    const { service, usuarios, sesiones, auditoria } = armar();
+    const nueva = 'clave-nueva-segura-99';
+    usuarios.buscarAuthPorId.mockResolvedValue(usuario({ contrasenaHash }));
+
+    await service.cambiarContrasena('usuario-1', { actual: CLAVE, nueva }, { ip: '127.0.0.1' }, 'cookie-actual');
+
+    expect(sesiones.revocarOtras).toHaveBeenCalledWith(
+      'usuario-1',
+      createHash('sha256').update('cookie-actual').digest('hex'),
+    );
+    expect(usuarios.guardarContrasena).toHaveBeenCalledWith(
+      'usuario-1',
+      expect.any(String),
+      { debeCambiarContrasena: false, limpiarBloqueo: false },
+    );
+    const registro = auditoria.registrar.mock.calls[0]?.[0] as { accion: string; datos: unknown };
+    expect(registro.accion).toBe('sesion.cambiar_contrasena');
+    expect(registro.datos).toBeNull();
+    expect(JSON.stringify(auditoria.registrar.mock.calls)).not.toContain(CLAVE);
+    expect(JSON.stringify(auditoria.registrar.mock.calls)).not.toContain(nueva);
   });
 });

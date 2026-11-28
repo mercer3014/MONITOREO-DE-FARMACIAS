@@ -3,7 +3,7 @@
  * Contrato: tipos de `@farmacia/shared`. La respuesta se valida antes de usarla.
  */
 import "server-only";
-import type { ColeccionFarmacias, FarmaciaPublica } from "@farmacia/shared";
+import { TIPOS_CAMPO, type ColeccionFarmacias, type FarmaciaPublica } from "@farmacia/shared";
 import { cache } from "react";
 import { z } from "zod";
 import { ErrorDeApi, pedirApi, permiteRespaldo } from "@/lib/api-cliente";
@@ -18,6 +18,17 @@ const propiedades = {
   caracteristicas: z.array(
     z.object({ codigo: z.string(), nombre: z.string(), valor: z.boolean().nullable() }),
   ),
+  campos: z
+    .array(
+      z.object({
+        codigo: z.string(),
+        etiqueta: z.string(),
+        tipo: z.enum(TIPOS_CAMPO),
+        valor: z.string(),
+      }),
+    )
+    .nullish()
+    .transform((valor) => valor ?? []),
   actualizadoEn: z.string(),
 };
 

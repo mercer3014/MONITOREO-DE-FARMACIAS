@@ -18,6 +18,32 @@ export function fechaLarga(iso: string): string | null {
   return Number.isNaN(fecha.getTime()) ? null : FECHA.format(fecha);
 }
 
+/** Fecha y hora en Bolivia: dd/mm/aaaa HH:mm. */
+export function fechaHora(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return "—";
+  const partes = new Intl.DateTimeFormat("es-BO", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "America/La_Paz",
+  }).formatToParts(fecha);
+  const valor = (tipo: Intl.DateTimeFormatPartTypes) =>
+    partes.find((parte) => parte.type === tipo)?.value ?? "";
+  return `${valor("day")}/${valor("month")}/${valor("year")} ${valor("hour")}:${valor("minute")}`;
+}
+
+/** Fecha de calendario, sin corrimiento de zona: dd/mm/aaaa. */
+export function fechaCorta(iso: string): string {
+  const coincidencia = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+  if (!coincidencia) return iso;
+  return `${coincidencia[3]}/${coincidencia[2]}/${coincidencia[1]}`;
+}
+
 const ENTERO = new Intl.NumberFormat("es-BO", { maximumFractionDigits: 0 });
 
 export function entero(n: number): string {

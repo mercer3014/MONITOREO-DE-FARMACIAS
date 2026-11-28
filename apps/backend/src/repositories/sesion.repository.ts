@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { DB, type BaseDatos } from '../database/database.provider.js';
 import { sesion } from '../database/schema/index.js';
 import type { SesionGuardada } from '../models/sesion.model.js';
@@ -81,17 +81,28 @@ export class SesionRepository {
 
   /**
    * Revoca todas las sesiones que aún no tienen `revocada_en`.
-   *
-   * Hay que llamarlo al desactivar un usuario (esa operación todavía no
-   * existe). Si solo se pone `activo = false`, el guard y `renovar` dejan
-   * de aceptar la cuenta, pero al reactivarla un token de renovación viejo
-   * volvería a servir. `AuthService.revocarTodas` es el punto de entrada.
+   * Lo usan la desactivación y el restablecimiento de contraseña.
+   * `AuthService.revocarTodas` es el punto de entrada.
    */
   async revocarTodas(usuarioId: string): Promise<void> {
     await this.db
       .update(sesion)
       .set({ revocadaEn: sql`now()` })
       .where(and(eq(sesion.usuarioId, usuarioId), isNull(sesion.revocadaEn)));
+  }
+
+  /** Revoca las sesiones vigentes salvo, si se indica, la de la cookie actual. */
+  async revocarOtras(usuarioId: string, exceptoHash?: string): Promise<void> {
+    await this.db
+      .update(sesion)
+      .set({ revocadaEn: sql`now()` })
+      .where(
+        and(
+          eq(sesion.usuarioId, usuarioId),
+          isNull(sesion.revocadaEn),
+          exceptoHash ? ne(sesion.refreshHash, exceptoHash) : undefined,
+        ),
+      );
   }
 }
 

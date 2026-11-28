@@ -7,6 +7,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { OrigenGuard } from './security/guards/origen.guard.js';
 import { AuditoriaModule } from './modules/auditoria.module.js';
 import { AuthModule } from './modules/auth.module.js';
+import { AdministracionModule } from './modules/administracion.module.js';
 import { CatalogoModule } from './modules/catalogo.module.js';
 import { FarmaciaModule } from './modules/farmacia.module.js';
 import { SaludModule } from './modules/salud.module.js';
@@ -27,6 +28,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
     DatabaseModule,
     AuthModule,
+    AdministracionModule,
     CatalogoModule,
     AuditoriaModule,
     FarmaciaModule,

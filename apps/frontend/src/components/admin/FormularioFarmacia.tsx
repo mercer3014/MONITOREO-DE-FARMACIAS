@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   ESTADOS_FARMACIA,
   esquemaActualizarFarmacia,
@@ -9,6 +9,7 @@ import {
   type ActualizarFarmacia,
   type CrearFarmacia,
   type EstadoFarmacia,
+  type CampoAdicional,
   type FarmaciaAdmin,
   type FuenteUbicacion,
 } from "@farmacia/shared";
@@ -19,7 +20,9 @@ import { CampoArea } from "@/components/ui/CampoArea";
 import { GrupoOpciones } from "@/components/ui/GrupoOpciones";
 import { clases } from "@/lib/clases";
 import { AvisoCercanas } from "@/components/admin/AvisoCercanas";
+import { SeccionCamposAdicionales } from "@/components/admin/SeccionCamposAdicionales";
 import { SelectorCaracteristica } from "@/components/admin/SelectorCaracteristica";
+import { cambiosDeCampos, valoresInicialesCampos } from "@/lib/campos-farmacia";
 import { ETIQUETAS_ESTADO } from "@/lib/estados-farmacia";
 import { ErrorClienteApi } from "@/lib/cliente-navegador";
 import { textoCoordenadas } from "@/lib/formato";
@@ -34,6 +37,7 @@ import {
   crearFarmacia,
   type FarmaciaCercana,
 } from "@/services/admin/farmacia.service";
+import { listarCampos } from "@/services/admin/campos.service";
 import { resolverUbicacion } from "@/services/admin/ubicacion.service";
 import { PegadoMultiple } from "@/components/admin/PegadoMultiple";
 
@@ -115,6 +119,29 @@ export function FormularioFarmacia({ catalogo, farmacia, alGuardado }: Props) {
   const [errorGuardar, setErrorGuardar] = useState<string>();
   const [exito, setExito] = useState<string>();
   const [modo, setModo] = useState<"individual" | "multiple">("individual");
+  const originalesCampos = useRef(valoresInicialesCampos(farmacia?.campos));
+  const [definicionesCampo, setDefinicionesCampo] = useState<CampoAdicional[]>([]);
+  const [valoresCampo, setValoresCampo] = useState(() => valoresInicialesCampos(farmacia?.campos));
+  const [avisoCampos, setAvisoCampos] = useState<string>();
+
+  useEffect(() => {
+    let activo = true;
+    listarCampos()
+      .then((lista) => {
+        if (!activo || !Array.isArray(lista)) return;
+        setDefinicionesCampo(
+          lista
+            .filter((campo) => campo.activo)
+            .sort((a, b) => a.orden - b.orden || a.etiqueta.localeCompare(b.etiqueta, "es")),
+        );
+      })
+      .catch(() => {
+        if (activo) setAvisoCampos("No se pudieron cargar los campos adicionales.");
+      });
+    return () => {
+      activo = false;
+    };
+  }, []);
 
   const aplicarUbicacion = useCallback(
     (
@@ -235,6 +262,7 @@ export function FormularioFarmacia({ catalogo, farmacia, alGuardado }: Props) {
       estado: valores.estado,
       observacion: valores.observacion || undefined,
       caracteristicas: valores.caracteristicas,
+      campos: cambiosDeCampos(definicionesCampo, {}, valoresCampo, true),
     };
     const validado = esquemaCrearFarmacia.safeParse(cuerpo);
     if (!validado.success) {
@@ -266,6 +294,13 @@ export function FormularioFarmacia({ catalogo, farmacia, alGuardado }: Props) {
           if (actual !== original) caracteristicas[c.codigo] = actual;
         }
         if (Object.keys(caracteristicas).length > 0) parche.caracteristicas = caracteristicas;
+        const campos = cambiosDeCampos(
+          definicionesCampo,
+          originalesCampos.current,
+          valoresCampo,
+          false,
+        );
+        if (campos) parche.campos = campos;
         const observacion = valores.observacion.trim();
         if (observacion) parche.observacion = observacion;
 
@@ -285,6 +320,11 @@ export function FormularioFarmacia({ catalogo, farmacia, alGuardado }: Props) {
           ...resultado,
           ultimaObservacion: observacion || resultado.ultimaObservacion,
         });
+        if (Array.isArray(resultado.campos)) {
+          const siguientes = valoresInicialesCampos(resultado.campos);
+          originalesCampos.current = siguientes;
+          setValoresCampo(siguientes);
+        }
         setValores((v) => ({ ...v, observacion: "" }));
         setExito("Cambios guardados.");
         alGuardado?.(resultado);
@@ -318,6 +358,8 @@ export function FormularioFarmacia({ catalogo, farmacia, alGuardado }: Props) {
       ...valoresIniciales(undefined, catalogo),
       ubicacion: zona,
     });
+    originalesCampos.current = {};
+    setValoresCampo({});
     setTextoUbicacion(zona?.enlaceOriginal ?? "");
     setExito(undefined);
     setErrorGuardar(undefined);
@@ -440,6 +482,18 @@ export function FormularioFarmacia({ catalogo, farmacia, alGuardado }: Props) {
               />
             ))}
           </div>
+
+          {definicionesCampo.length > 0 ? (
+            <SeccionCamposAdicionales
+              campos={definicionesCampo}
+              valores={valoresCampo}
+              alCambiar={(codigo, valor) =>
+                setValoresCampo((previo) => ({ ...previo, [codigo]: valor }))
+              }
+            />
+          ) : avisoCampos ? (
+            <p className="text-sm text-gris-600">{avisoCampos}</p>
+          ) : null}
 
           {edicion ? (
             <div className="flex flex-col gap-4">

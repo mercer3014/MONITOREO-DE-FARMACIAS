@@ -3,6 +3,7 @@ import Link from "next/link";
 const ENLACES = [
   { href: "/privacidad", texto: "Privacidad" },
   { href: "/terminos", texto: "Términos de uso" },
+  { href: "/admin", texto: "Ingresar" },
 ] as const;
 
 /** Enlaces discretos al pie del panel lateral y de la hoja inferior. */

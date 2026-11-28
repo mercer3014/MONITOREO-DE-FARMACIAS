@@ -1,4 +1,4 @@
-import type { EstadoFarmacia, FarmaciaAdmin, FarmaciaPublica, FuenteUbicacion } from '@farmacia/shared';
+import type { EstadoFarmacia, FarmaciaAdmin, FarmaciaPublica, FuenteUbicacion, TipoCampo } from '@farmacia/shared';
 
 export interface NivelRiesgoResumen {
   codigo: string;
@@ -10,6 +10,19 @@ export interface CaracteristicaValor {
   codigo: string;
   nombre: string;
   valor: boolean | null;
+}
+
+export interface CampoValorDetalle {
+  codigo: string;
+  etiqueta: string;
+  tipo: TipoCampo;
+  valor: string;
+  visiblePublico: boolean;
+}
+
+export interface CampoValorParche {
+  campoId: number;
+  valor: string | null;
 }
 
 /** Fila completa que sale del repositorio. El service decide qué se publica. */
@@ -25,6 +38,7 @@ export interface FarmaciaDetalle {
   enlaceOriginal: string | null;
   nivelRiesgo: NivelRiesgoResumen | null;
   caracteristicas: CaracteristicaValor[];
+  campos: CampoValorDetalle[];
   creadoEn: Date;
   actualizadoEn: Date;
   eliminadoEn: Date | null;

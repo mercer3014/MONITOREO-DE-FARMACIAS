@@ -32,6 +32,8 @@ export const usuario = pgTable(
       .references(() => rol.id, { onDelete: 'restrict' }),
     activo: boolean('activo').notNull().default(true),
     intentosFallidos: smallint('intentos_fallidos').notNull().default(0),
+    /** Contraseña temporal puesta por un administrador: se pide cambiarla al entrar. */
+    debeCambiarContrasena: boolean('debe_cambiar_contrasena').notNull().default(false),
     bloqueadoHasta: timestamp('bloqueado_hasta', { withTimezone: true }),
     ultimoAccesoEn: timestamp('ultimo_acceso_en', { withTimezone: true }),
     ...marcas,
@@ -70,5 +72,9 @@ export const auditoria = pgTable(
     ip: inet('ip'),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('ix_auditoria_entidad').on(t.entidad, t.entidadId), index('ix_auditoria_creado').on(t.creadoEn)],
+  (t) => [
+    index('ix_auditoria_entidad').on(t.entidad, t.entidadId),
+    index('ix_auditoria_creado').on(t.creadoEn),
+    index('ix_auditoria_usuario').on(t.usuarioId),
+  ],
 );

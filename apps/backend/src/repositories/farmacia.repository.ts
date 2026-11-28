@@ -1,11 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import { ESTADOS_FARMACIA, type EstadoFarmacia, type FuenteUbicacion, type ResumenAdmin } from '@farmacia/shared';
+import { esTipoCampo } from '../common/campos.js';
 import { DB, type BaseDatos } from '../database/database.provider.js';
 import {
+  campoAdicional,
   caracteristica,
   estadoFarmacia,
   farmacia,
+  farmaciaCampoValor,
   farmaciaCaracteristica,
   fuenteUbicacion,
   nivelRiesgo,
@@ -14,6 +17,8 @@ import {
 import type {
   BBox,
   CambiosFarmacia,
+  CampoValorDetalle,
+  CampoValorParche,
   CaracteristicaValor,
   EstadisticasPublicas,
   FarmaciaCercana,
@@ -57,7 +62,10 @@ export interface ActualizarFarmaciaRepo {
   cambios: CambiosFarmacia;
   textoObservacion?: string;
   caracteristicas?: CaracteristicaParche[];
+  campos?: CampoValorParche[];
 }
+
+type Tx = Parameters<Parameters<BaseDatos['transaction']>[0]>[0];
 
 function patron(q: string): string {
   return `%${q.replace(/[\\%_]/g, (caracter) => `\\${caracter}`)}%`;
@@ -84,18 +92,18 @@ export class FarmaciaRepository {
     if (filtro.q) condiciones.push(condicionNombre(filtro.q));
     if (filtro.bbox) condiciones.push(condicionBbox(filtro.bbox));
     const filas = await this.base().where(and(...condiciones)).orderBy(desc(farmacia.creadoEn));
-    return this.conCaracteristicas(filas);
+    return this.conRelaciones(filas);
   }
 
   async obtenerPorCodigo(codigo: string): Promise<FarmaciaDetalle | null> {
     const filas = await this.base().where(eq(farmacia.codigo, codigo)).limit(1);
-    const [detalle] = await this.conCaracteristicas(filas);
+    const [detalle] = await this.conRelaciones(filas);
     return detalle ?? null;
   }
 
   async obtenerPorId(id: string): Promise<FarmaciaDetalle | null> {
     const filas = await this.base().where(eq(farmacia.id, id)).limit(1);
-    const [detalle] = await this.conCaracteristicas(filas);
+    const [detalle] = await this.conRelaciones(filas);
     if (!detalle) return null;
     const ultimas = await this.ultimasObservaciones([detalle.id]);
     return { ...detalle, ultimaObservacion: ultimas.get(detalle.id) ?? null };
@@ -116,7 +124,7 @@ export class FarmaciaRepository {
       .orderBy(desc(farmacia.creadoEn), desc(farmacia.codigo))
       .limit(filtro.porPagina)
       .offset((filtro.pagina - 1) * filtro.porPagina);
-    const detalles = await this.conCaracteristicas(filas);
+    const detalles = await this.conRelaciones(filas);
     const ultimas = await this.ultimasObservaciones(detalles.map((fila) => fila.id));
     return {
       filas: detalles.map((fila) => ({
@@ -127,7 +135,11 @@ export class FarmaciaRepository {
     };
   }
 
-  async insertar(datos: NuevaFarmacia, textoObservacion: string | null): Promise<string> {
+  async insertar(
+    datos: NuevaFarmacia,
+    textoObservacion: string | null,
+    campos: CampoValorParche[] = [],
+  ): Promise<string> {
     return this.db.transaction(async (tx) => {
       const [fila] = await tx
         .insert(farmacia)
@@ -151,12 +163,13 @@ export class FarmaciaRepository {
           usuarioId: datos.creadoPor,
         });
       }
+      await aplicarCampos(tx, fila.id, datos.creadoPor, campos);
       return fila.id;
     });
   }
 
   async actualizarCompleto(id: string, payload: ActualizarFarmaciaRepo): Promise<FarmaciaDetalle | null> {
-    const { cambios, textoObservacion, caracteristicas } = payload;
+    const { cambios, textoObservacion, caracteristicas, campos } = payload;
     const hayColumnas =
       cambios.nombre !== undefined ||
       cambios.direccion !== undefined ||
@@ -164,7 +177,7 @@ export class FarmaciaRepository {
       cambios.longitud !== undefined ||
       cambios.estadoId !== undefined ||
       cambios.enlaceOriginal !== undefined;
-    const hayRelaciones = Boolean(textoObservacion) || (caracteristicas?.length ?? 0) > 0;
+    const hayRelaciones = Boolean(textoObservacion) || (caracteristicas?.length ?? 0) > 0 || (campos?.length ?? 0) > 0;
 
     const ok = await this.db.transaction(async (tx) => {
       const [existe] = await tx
@@ -234,6 +247,8 @@ export class FarmaciaRepository {
             });
         }
       }
+
+      await aplicarCampos(tx, id, cambios.actualizadoPor, campos ?? []);
 
       return true;
     });
@@ -391,9 +406,10 @@ export class FarmaciaRepository {
       .leftJoin(nivelRiesgo, eq(farmacia.nivelRiesgoId, nivelRiesgo.id));
   }
 
-  private async conCaracteristicas(filas: FilaBase[]): Promise<FarmaciaDetalle[]> {
-    const mapa = await this.caracteristicasDe(filas.map((fila) => fila.id));
-    return filas.map((fila) => this.aDetalle(fila, mapa.get(fila.id) ?? []));
+  private async conRelaciones(filas: FilaBase[]): Promise<FarmaciaDetalle[]> {
+    const ids = filas.map((fila) => fila.id);
+    const [caracteristicas, campos] = await Promise.all([this.caracteristicasDe(ids), this.camposDe(ids)]);
+    return filas.map((fila) => this.aDetalle(fila, caracteristicas.get(fila.id) ?? [], campos.get(fila.id) ?? []));
   }
 
   private async ultimasObservaciones(ids: string[]): Promise<Map<string, string>> {
@@ -436,7 +452,38 @@ export class FarmaciaRepository {
     return mapa;
   }
 
-  private aDetalle(fila: FilaBase, caracteristicas: CaracteristicaValor[]): FarmaciaDetalle {
+  private async camposDe(ids: string[]): Promise<Map<string, CampoValorDetalle[]>> {
+    const mapa = new Map<string, CampoValorDetalle[]>();
+    if (ids.length === 0) return mapa;
+    const filas = await this.db
+      .select({
+        farmaciaId: farmaciaCampoValor.farmaciaId,
+        codigo: campoAdicional.codigo,
+        etiqueta: campoAdicional.etiqueta,
+        tipo: campoAdicional.tipo,
+        valor: farmaciaCampoValor.valor,
+        visiblePublico: campoAdicional.visiblePublico,
+      })
+      .from(farmaciaCampoValor)
+      .innerJoin(campoAdicional, eq(farmaciaCampoValor.campoId, campoAdicional.id))
+      .where(and(inArray(farmaciaCampoValor.farmaciaId, ids), eq(campoAdicional.activo, true)))
+      .orderBy(asc(campoAdicional.orden), asc(campoAdicional.etiqueta));
+    for (const fila of filas) {
+      if (!esTipoCampo(fila.tipo)) continue;
+      const lista = mapa.get(fila.farmaciaId) ?? [];
+      lista.push({
+        codigo: fila.codigo,
+        etiqueta: fila.etiqueta,
+        tipo: fila.tipo,
+        valor: fila.valor,
+        visiblePublico: fila.visiblePublico,
+      });
+      mapa.set(fila.farmaciaId, lista);
+    }
+    return mapa;
+  }
+
+  private aDetalle(fila: FilaBase, caracteristicas: CaracteristicaValor[], campos: CampoValorDetalle[]): FarmaciaDetalle {
     return {
       id: fila.id,
       codigo: fila.codigo,
@@ -452,11 +499,40 @@ export class FarmaciaRepository {
           ? { codigo: fila.nivelCodigo, nombre: fila.nivelNombre, color: fila.nivelColor }
           : null,
       caracteristicas,
+      campos,
       creadoEn: fila.creadoEn,
       actualizadoEn: fila.actualizadoEn,
       eliminadoEn: fila.eliminadoEn,
       creadoPor: fila.creadoPor,
       actualizadoPor: fila.actualizadoPor,
     };
+  }
+}
+
+async function aplicarCampos(tx: Tx, farmaciaId: string, usuarioId: string, campos: CampoValorParche[]): Promise<void> {
+  if (campos.length === 0) return;
+  const borrar = campos.filter((campo) => campo.valor === null).map((campo) => campo.campoId);
+  const poner = campos.flatMap((campo) =>
+    campo.valor === null
+      ? []
+      : [{ farmaciaId, campoId: campo.campoId, valor: campo.valor, actualizadoPor: usuarioId }],
+  );
+  if (borrar.length > 0) {
+    await tx
+      .delete(farmaciaCampoValor)
+      .where(and(eq(farmaciaCampoValor.farmaciaId, farmaciaId), inArray(farmaciaCampoValor.campoId, borrar)));
+  }
+  if (poner.length > 0) {
+    await tx
+      .insert(farmaciaCampoValor)
+      .values(poner)
+      .onConflictDoUpdate({
+        target: [farmaciaCampoValor.farmaciaId, farmaciaCampoValor.campoId],
+        set: {
+          valor: sql`excluded.valor`,
+          actualizadoPor: sql`excluded.actualizado_por`,
+          actualizadoEn: sql`now()`,
+        },
+      });
   }
 }

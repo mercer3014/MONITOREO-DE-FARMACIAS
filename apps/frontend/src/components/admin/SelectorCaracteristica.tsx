@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { clases } from "@/lib/clases";
 
 type Valor = boolean | null;
@@ -6,6 +7,8 @@ type Props = {
   nombre: string;
   valor: Valor;
   alCambiar: (valor: Valor) => void;
+  /** Insignia u otra marca junto al nombre. */
+  marca?: ReactNode;
 };
 
 const OPCIONES: { valor: Valor; etiqueta: string; activa: string; inactiva: string }[] = [
@@ -29,10 +32,13 @@ const OPCIONES: { valor: Valor; etiqueta: string; activa: string; inactiva: stri
   },
 ];
 
-export function SelectorCaracteristica({ nombre, valor, alCambiar }: Props) {
+export function SelectorCaracteristica({ nombre, valor, alCambiar, marca }: Props) {
   return (
     <fieldset className="min-w-0">
-      <legend className="mb-1.5 text-sm font-semibold">{nombre}</legend>
+      <legend className="mb-1.5 flex flex-wrap items-center gap-2 text-sm font-semibold">
+        {nombre}
+        {marca}
+      </legend>
       <div className="grid grid-cols-3 gap-1">
         {OPCIONES.map((opcion) => {
           const seleccionado = valor === opcion.valor;

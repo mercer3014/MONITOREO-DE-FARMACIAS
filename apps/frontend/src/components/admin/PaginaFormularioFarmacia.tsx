@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { FormularioFarmacia } from "@/components/admin/FormularioFarmacia";
+import { RequierePermiso } from "@/components/admin/RequierePermiso";
 import { Esqueleto } from "@/components/ui/Esqueleto";
 import type { CaracteristicaCatalogo } from "@/lib/tipos";
 import { obtenerCatalogos } from "@/services/admin/catalogo.service";
@@ -17,6 +18,7 @@ export function PaginaFormularioFarmacia({ titulo }: { titulo: string }) {
   }, []);
 
   return (
+    <RequierePermiso permiso="farmacias.crear">
     <div>
       <h1 className="text-titulo-3 font-bold">{titulo}</h1>
       <p className="mt-1 max-w-lectura text-sm text-gris-600">
@@ -32,5 +34,6 @@ export function PaginaFormularioFarmacia({ titulo }: { titulo: string }) {
         )}
       </div>
     </div>
+    </RequierePermiso>
   );
 }

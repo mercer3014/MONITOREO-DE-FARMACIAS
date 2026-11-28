@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ValorCampo } from './administracion.js';
 
 /** Estados de una farmacia en el mapa. Deben coincidir con la tabla catálogo estado_farmacia. */
 export const ESTADOS_FARMACIA = ['pendiente_revision', 'confirmada', 'descartada'] as const;
@@ -51,6 +52,8 @@ export const esquemaCrearFarmacia = z.object({
   observacion: textoOpcional(2000),
   /** Código de característica → true (sí), false (no), null (sin dato). Opcional. */
   caracteristicas: z.record(z.string().max(60), z.boolean().nullable()).optional(),
+  /** Código de campo adicional → valor en texto; null o "" borra el valor. Todos opcionales. */
+  campos: z.record(z.string().max(60), z.string().trim().max(2000).nullable()).optional(),
 });
 export type CrearFarmacia = z.infer<typeof esquemaCrearFarmacia>;
 
@@ -69,6 +72,8 @@ export const esquemaActualizarFarmacia = z.object({
   /** Si llega con texto, se agrega como observación nueva (se conserva el historial). */
   observacion: textoOpcional(2000),
   caracteristicas: z.record(z.string().max(60), z.boolean().nullable()).optional(),
+  /** Código de campo adicional → valor en texto; null o "" borra el valor. Todos opcionales. */
+  campos: z.record(z.string().max(60), z.string().trim().max(2000).nullable()).optional(),
 });
 export type ActualizarFarmacia = z.infer<typeof esquemaActualizarFarmacia>;
 
@@ -94,6 +99,8 @@ export interface FarmaciaPublica {
   longitud: number;
   nivelRiesgo: { codigo: string; nombre: string; color: string } | null;
   caracteristicas: { codigo: string; nombre: string; valor: boolean | null }[];
+  /** Campos adicionales con valor. En lo público, solo los marcados como visibles. */
+  campos: ValorCampo[];
   actualizadoEn: string;
 }
 

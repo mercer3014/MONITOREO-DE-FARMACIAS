@@ -6,11 +6,15 @@ import {
   type FeatureFarmacia,
   type Paginado,
   type ResumenAdmin,
+  type ValorCampo,
 } from '@farmacia/shared';
+import { valorCampoValido } from '../common/campos.js';
 import type { ActualizarFarmacia, CrearFarmacia, FiltroFarmacias, FiltroPublico } from '../dtos/farmacia.dto.js';
 import type {
   BBox,
   CambiosFarmacia,
+  CampoValorDetalle,
+  CampoValorParche,
   EstadisticasPublicas,
   FarmaciaCreada,
   FarmaciaDetalle,
@@ -24,6 +28,17 @@ export function esVisibleAlPublico(farmacia: FarmaciaDetalle): boolean {
   return farmacia.estado === 'confirmada' && farmacia.eliminadoEn === null;
 }
 
+function aCampos(farmacia: FarmaciaDetalle, soloPublicos: boolean): ValorCampo[] {
+  return farmacia.campos
+    .filter((campo) => !soloPublicos || campo.visiblePublico)
+    .map((campo) => ({
+      codigo: campo.codigo,
+      etiqueta: campo.etiqueta,
+      tipo: campo.tipo,
+      valor: campo.valor,
+    }));
+}
+
 export function aPublica(farmacia: FarmaciaDetalle): FarmaciaPublica {
   return {
     codigo: farmacia.codigo,
@@ -33,6 +48,7 @@ export function aPublica(farmacia: FarmaciaDetalle): FarmaciaPublica {
     longitud: farmacia.longitud,
     nivelRiesgo: farmacia.nivelRiesgo,
     caracteristicas: farmacia.caracteristicas,
+    campos: aCampos(farmacia, true),
     actualizadoEn: farmacia.actualizadoEn.toISOString(),
   };
 }
@@ -46,6 +62,7 @@ export function aAdmin(farmacia: FarmaciaDetalle): FarmaciaAdmin {
     enlaceOriginal: farmacia.enlaceOriginal,
     creadoEn: farmacia.creadoEn.toISOString(),
     ultimaObservacion: farmacia.ultimaObservacion ?? null,
+    campos: aCampos(farmacia, false),
   };
 }
 
@@ -124,6 +141,7 @@ export class FarmaciaService {
   async crear(datos: CrearFarmacia, usuarioId: string, ip?: string | null): Promise<FarmaciaCreada> {
     const estadoId = await this.catalogos.idEstado(datos.estado);
     const fuenteId = await this.catalogos.idFuente(datos.fuente);
+    const campos = await this.prepararCampos(datos.campos);
     const id = await this.farmacias.insertar(
       {
         nombre: datos.nombre ?? null,
@@ -136,6 +154,7 @@ export class FarmaciaService {
         creadoPor: usuarioId,
       },
       datos.observacion ?? null,
+      campos ?? [],
     );
     const creada = await this.exigir(id);
     await this.auditoria.registrar({
@@ -143,7 +162,10 @@ export class FarmaciaService {
       accion: 'crear',
       entidad: 'farmacia',
       entidadId: id,
-      datos: { codigo: creada.codigo },
+      datos: {
+        codigo: creada.codigo,
+        ...cambiosEntrada(null, datos),
+      },
       ip,
     });
     const cercanas = await this.farmacias.cercanas(creada.latitud, creada.longitud, creada.id);
@@ -159,6 +181,7 @@ export class FarmaciaService {
     if ((datos.latitud === undefined) !== (datos.longitud === undefined)) {
       throw new ErrorAplicacion(422, 'coordenada_incompleta', 'Indica latitud y longitud juntas.');
     }
+    const antes = await this.exigir(id);
     const cambios: CambiosFarmacia = { actualizadoPor: usuarioId };
     if (datos.nombre !== undefined) cambios.nombre = datos.nombre;
     if (datos.direccion !== undefined) cambios.direccion = datos.direccion;
@@ -179,6 +202,7 @@ export class FarmaciaService {
         valor: datos.caracteristicas![codigo] ?? null,
       }));
     }
+    const parchesCampos = await this.prepararCampos(datos.campos);
 
     const hayCambios =
       datos.nombre !== undefined ||
@@ -187,16 +211,16 @@ export class FarmaciaService {
       (datos.latitud !== undefined && datos.longitud !== undefined) ||
       datos.estado !== undefined ||
       Boolean(textoObservacion) ||
-      parchesCaracteristicas !== undefined;
+      parchesCaracteristicas !== undefined ||
+      (parchesCampos?.length ?? 0) > 0;
 
-    if (!hayCambios) {
-      return aAdmin(await this.exigir(id));
-    }
+    if (!hayCambios) return aAdmin(antes);
 
     const actualizada = await this.farmacias.actualizarCompleto(id, {
       cambios,
       textoObservacion,
       caracteristicas: parchesCaracteristicas,
+      campos: parchesCampos,
     });
     if (!actualizada || actualizada.eliminadoEn) {
       throw new ErrorAplicacion(404, 'no_encontrado', 'No se encontró la farmacia.');
@@ -206,7 +230,7 @@ export class FarmaciaService {
       accion: 'actualizar',
       entidad: 'farmacia',
       entidadId: id,
-      datos: { codigo: actualizada.codigo },
+      datos: { codigo: actualizada.codigo, ...cambiosEntrada(antes, datos) },
       ip,
     });
     return aAdmin(actualizada);
@@ -233,4 +257,62 @@ export class FarmaciaService {
     }
     return fila;
   }
+
+  private async prepararCampos(
+    campos: Record<string, string | null> | undefined,
+  ): Promise<CampoValorParche[] | undefined> {
+    if (!campos) return undefined;
+    const entradas = Object.entries(campos);
+    if (entradas.length === 0) return undefined;
+    const defs = await this.catalogos.camposActivos(entradas.map(([codigo]) => codigo));
+    const porCodigo = new Map(defs.map((campo) => [campo.codigo, campo]));
+    const parches: CampoValorParche[] = [];
+    for (const [codigo, crudo] of entradas) {
+      const def = porCodigo.get(codigo);
+      if (!def) {
+        throw new ErrorAplicacion(400, 'campo_desconocido', `El campo ${codigo} no existe o no está activo.`);
+      }
+      const texto = crudo === null ? '' : crudo.trim();
+      if (texto === '') {
+        parches.push({ campoId: def.id, valor: null });
+        continue;
+      }
+      if (!valorCampoValido(def.tipo, texto, def.opciones)) {
+        throw new ErrorAplicacion(400, 'valor_invalido', `El valor del campo ${codigo} no es válido.`);
+      }
+      parches.push({ campoId: def.id, valor: texto });
+    }
+    return parches;
+  }
+}
+
+function cambiosEntrada(
+  antes: FarmaciaDetalle | null,
+  datos: CrearFarmacia | ActualizarFarmacia,
+): Record<string, unknown> {
+  const cambios: Record<string, unknown> = {};
+  const poner = (clave: string, previo: unknown, siguiente: unknown) => {
+    if (JSON.stringify(previo ?? null) !== JSON.stringify(siguiente ?? null)) {
+      cambios[clave] = { antes: previo ?? null, despues: siguiente ?? null };
+    }
+  };
+  if (datos.nombre !== undefined) poner('nombre', antes?.nombre ?? null, datos.nombre);
+  if (datos.direccion !== undefined) poner('direccion', antes?.direccion ?? null, datos.direccion);
+  if (datos.enlaceOriginal !== undefined) poner('enlaceOriginal', antes?.enlaceOriginal ?? null, datos.enlaceOriginal);
+  if ('estado' in datos && datos.estado !== undefined) poner('estado', antes?.estado ?? null, datos.estado);
+  if (datos.latitud !== undefined && datos.longitud !== undefined) {
+    poner('ubicacion', antes ? [antes.latitud, antes.longitud] : null, [datos.latitud, datos.longitud]);
+  }
+  if (datos.observacion) poner('observacion', null, datos.observacion);
+  if (datos.campos) {
+    const previos = new Map((antes?.campos ?? []).map((campo: CampoValorDetalle) => [campo.codigo, campo.valor]));
+    const campos: Record<string, { antes: string | null; despues: string | null }> = {};
+    for (const [codigo, crudo] of Object.entries(datos.campos)) {
+      const despues = crudo === null || crudo.trim() === '' ? null : crudo.trim();
+      const previo = previos.get(codigo) ?? null;
+      if (previo !== despues) campos[codigo] = { antes: previo, despues };
+    }
+    if (Object.keys(campos).length > 0) cambios.campos = campos;
+  }
+  return Object.keys(cambios).length > 0 ? { cambios } : {};
 }

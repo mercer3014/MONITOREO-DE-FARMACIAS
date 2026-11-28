@@ -14,6 +14,7 @@ function detalle(parcial: Partial<FarmaciaDetalle> = {}): FarmaciaDetalle {
     enlaceOriginal: 'https://maps.example/privado',
     nivelRiesgo: { codigo: 'verde', nombre: 'Riesgo bajo', color: '#2D6A4F' },
     caracteristicas: [{ codigo: 'aire_acondicionado', nombre: 'Aire acondicionado', valor: true }],
+    campos: [],
     creadoEn: new Date('2026-11-24T14:00:00.000Z'),
     actualizadoEn: new Date('2026-11-24T15:00:00.000Z'),
     eliminadoEn: null,
@@ -60,6 +61,7 @@ describe('FarmaciaService público', () => {
       direccion: visible.direccion,
       nivelRiesgo: visible.nivelRiesgo,
       caracteristicas: visible.caracteristicas,
+      campos: [],
       actualizadoEn: visible.actualizadoEn.toISOString(),
     });
     expect(coleccion.features[0]?.properties).not.toHaveProperty('id');
@@ -87,6 +89,34 @@ describe('FarmaciaService público', () => {
     expect(publica).not.toHaveProperty('fuente');
     expect(publica.codigo).toBe('F-001');
     expect(JSON.stringify(publica)).not.toContain(fila.id);
+  });
+
+  it('en lo público no salen los campos que no son públicos', async () => {
+    const fila = detalle({
+      campos: [
+        {
+          codigo: 'telefono',
+          etiqueta: 'Teléfono de la farmacia',
+          tipo: 'telefono',
+          valor: '70000000',
+          visiblePublico: true,
+        },
+        {
+          codigo: 'regente',
+          etiqueta: 'Regente farmacéutico',
+          tipo: 'texto',
+          valor: 'Ana Pérez',
+          visiblePublico: false,
+        },
+      ],
+    });
+    const service = armar([fila]);
+    const publica = await service.obtenerPublica('F-001');
+    expect(publica.campos).toEqual([
+      { codigo: 'telefono', etiqueta: 'Teléfono de la farmacia', tipo: 'telefono', valor: '70000000' },
+    ]);
+    expect(JSON.stringify(publica)).not.toContain('Ana Pérez');
+    expect(JSON.stringify(publica)).not.toContain('regente');
   });
 });
 
@@ -123,6 +153,7 @@ describe('FarmaciaService administración', () => {
     const catalogos = {
       idEstado,
       idsCaracteristica,
+      camposActivos: vi.fn().mockResolvedValue([]),
       ...opciones.catalogos,
     };
     const auditoria = { registrar, ...opciones.auditoria };
@@ -163,5 +194,66 @@ describe('FarmaciaService administración', () => {
       descartada: 0,
     });
     expect(Object.keys(resumen.porEstado)).toHaveLength(3);
+  });
+
+  it('un valor vacío borra el campo y uno inválido responde valor_invalido', async () => {
+    const camposActivos = vi.fn().mockResolvedValue([
+      {
+        id: 4,
+        codigo: 'telefono',
+        tipo: 'telefono',
+        opciones: null,
+        etiqueta: 'Teléfono de la farmacia',
+        visiblePublico: true,
+      },
+    ]);
+    const { service, actualizarCompleto } = armarAdmin({ catalogos: { camposActivos } });
+
+    await service.actualizar(id, { campos: { telefono: '   ' } }, usuarioId);
+    expect(actualizarCompleto).toHaveBeenCalledWith(
+      id,
+      expect.objectContaining({ campos: [{ campoId: 4, valor: null }] }),
+    );
+
+    await expect(service.actualizar(id, { campos: { telefono: 'abc' } }, usuarioId)).rejects.toMatchObject({
+      codigo: 'valor_invalido',
+    });
+    await expect(service.actualizar(id, { campos: { telefono: 'abc' } }, usuarioId)).rejects.toMatchObject({
+      message: expect.anything(),
+    });
+    try {
+      await service.actualizar(id, { campos: { telefono: '12' } }, usuarioId);
+      expect.fail('debía rechazar el teléfono');
+    } catch (error) {
+      expect(error).toMatchObject({ codigo: 'valor_invalido' });
+      expect((error as { getResponse: () => { mensaje: string } }).getResponse().mensaje).toContain('telefono');
+    }
+  });
+
+  it('el panel conserva los campos activos que no son públicos', async () => {
+    const conCampos = detalle({
+      campos: [
+        {
+          codigo: 'telefono',
+          etiqueta: 'Teléfono de la farmacia',
+          tipo: 'telefono',
+          valor: '70000000',
+          visiblePublico: true,
+        },
+        {
+          codigo: 'regente',
+          etiqueta: 'Regente farmacéutico',
+          tipo: 'texto',
+          valor: 'Ana Pérez',
+          visiblePublico: false,
+        },
+      ],
+    });
+    const { service } = armarAdmin({
+      farmacias: { obtenerPorId: vi.fn().mockResolvedValue(conCampos) },
+    });
+    const admin = await service.obtenerAdmin(id);
+    expect(admin.campos.map((campo) => campo.codigo)).toEqual(['telefono', 'regente']);
+    expect(admin.campos[1]?.valor).toBe('Ana Pérez');
   });
 });

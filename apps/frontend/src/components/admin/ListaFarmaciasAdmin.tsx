@@ -15,6 +15,8 @@ import { Tarjeta } from "@/components/ui/Tarjeta";
 import { ETIQUETAS_ESTADO } from "@/lib/estados-farmacia";
 import { nombreVisible, entero, fechaLarga } from "@/lib/formato";
 import { ErrorClienteApi } from "@/lib/cliente-navegador";
+import { RequierePermiso } from "@/components/admin/RequierePermiso";
+import { useSesion } from "@/hooks/admin/useSesion";
 import { eliminarFarmacia, listarFarmacias } from "@/services/admin/farmacia.service";
 
 const POR_PAGINA = 20;
@@ -27,6 +29,18 @@ const FILTROS_ESTADO: Array<{ valor: "" | EstadoFarmacia; etiqueta: string }> = 
 ];
 
 export function ListaFarmaciasAdmin() {
+  return (
+    <RequierePermiso permiso="farmacias.ver">
+      <Contenido />
+    </RequierePermiso>
+  );
+}
+
+function Contenido() {
+  const { puede } = useSesion();
+  const puedeCrear = puede("farmacias.crear");
+  const puedeEditar = puede("farmacias.editar");
+  const puedeEliminar = puede("farmacias.eliminar");
   const [busqueda, setBusqueda] = useState("");
   const [estado, setEstado] = useState<"" | EstadoFarmacia>("");
   const [pagina, setPagina] = useState(1);
@@ -86,9 +100,11 @@ export function ListaFarmaciasAdmin() {
             {cargando ? "Cargando…" : `${entero(total)} en total`}
           </p>
         </div>
-        <EnlaceBoton href="/admin/farmacias/nueva" variante="primario">
-          Nueva farmacia
-        </EnlaceBoton>
+        {puedeCrear ? (
+          <EnlaceBoton href="/admin/farmacias/nueva" variante="primario">
+            Marcar farmacia
+          </EnlaceBoton>
+        ) : null}
       </header>
 
       <div className="mt-6 flex flex-col gap-4">
@@ -134,12 +150,20 @@ export function ListaFarmaciasAdmin() {
                   <th className="px-3 py-2">Nombre</th>
                   <th className="px-3 py-2">Estado</th>
                   <th className="px-3 py-2">Creada</th>
-                  <th className="px-3 py-2 text-right">Acciones</th>
+                  {puedeEditar || puedeEliminar ? (
+                    <th className="px-3 py-2 text-right">Acciones</th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
                 {datos.map((f) => (
-                  <FilaTabla key={f.id} farmacia={f} alEliminar={() => setEliminarId(f.id)} />
+                  <FilaTabla
+                    key={f.id}
+                    farmacia={f}
+                    puedeEditar={puedeEditar}
+                    puedeEliminar={puedeEliminar}
+                    alEliminar={() => setEliminarId(f.id)}
+                  />
                 ))}
               </tbody>
             </table>
@@ -147,7 +171,13 @@ export function ListaFarmaciasAdmin() {
 
           <ul className="mt-6 flex flex-col gap-3 lg:hidden">
             {datos.map((f) => (
-              <FilaTarjeta key={f.id} farmacia={f} alEliminar={() => setEliminarId(f.id)} />
+              <FilaTarjeta
+                key={f.id}
+                farmacia={f}
+                puedeEditar={puedeEditar}
+                puedeEliminar={puedeEliminar}
+                alEliminar={() => setEliminarId(f.id)}
+              />
             ))}
           </ul>
         </>
@@ -208,9 +238,13 @@ export function ListaFarmaciasAdmin() {
 function FilaTabla({
   farmacia,
   alEliminar,
+  puedeEditar,
+  puedeEliminar,
 }: {
   farmacia: FarmaciaAdmin;
   alEliminar: () => void;
+  puedeEditar: boolean;
+  puedeEliminar: boolean;
 }) {
   return (
     <tr className="border-t border-gris-200">
@@ -222,25 +256,31 @@ function FilaTabla({
         </Insignia>
       </td>
       <td className="px-3 py-2 text-gris-600">{fechaLarga(farmacia.creadoEn) ?? "—"}</td>
-      <td className="px-3 py-2">
-        <div className="flex justify-end gap-1">
-          <Link
-            href={`/admin/farmacias/${farmacia.id}`}
-            className="inline-flex size-11 items-center justify-center rounded-control text-marino-900 hover:bg-gris-100"
-            aria-label={`Editar ${farmacia.codigo}`}
-          >
-            <PencilSimple size={20} aria-hidden="true" />
-          </Link>
-          <button
-            type="button"
-            onClick={alEliminar}
-            className="inline-flex size-11 items-center justify-center rounded-control text-rojo-700 hover:bg-rojo-050"
-            aria-label={`Eliminar ${farmacia.codigo}`}
-          >
-            <Trash size={20} aria-hidden="true" />
-          </button>
-        </div>
-      </td>
+      {puedeEditar || puedeEliminar ? (
+        <td className="px-3 py-2">
+          <div className="flex justify-end gap-1">
+            {puedeEditar ? (
+              <Link
+                href={`/admin/farmacias/${farmacia.id}`}
+                className="inline-flex size-11 items-center justify-center rounded-control text-marino-900 hover:bg-gris-100"
+                aria-label={`Editar ${farmacia.codigo}`}
+              >
+                <PencilSimple size={20} aria-hidden="true" />
+              </Link>
+            ) : null}
+            {puedeEliminar ? (
+              <button
+                type="button"
+                onClick={alEliminar}
+                className="inline-flex size-11 items-center justify-center rounded-control text-rojo-700 hover:bg-rojo-050"
+                aria-label={`Eliminar ${farmacia.codigo}`}
+              >
+                <Trash size={20} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        </td>
+      ) : null}
     </tr>
   );
 }
@@ -248,9 +288,13 @@ function FilaTabla({
 function FilaTarjeta({
   farmacia,
   alEliminar,
+  puedeEditar,
+  puedeEliminar,
 }: {
   farmacia: FarmaciaAdmin;
   alEliminar: () => void;
+  puedeEditar: boolean;
+  puedeEliminar: boolean;
 }) {
   return (
     <Tarjeta className="flex flex-col gap-2 px-4 py-3">
@@ -264,14 +308,20 @@ function FilaTarjeta({
         </Insignia>
       </div>
       <p className="text-xs text-gris-600">{fechaLarga(farmacia.creadoEn) ?? "—"}</p>
-      <div className="flex gap-2">
-        <EnlaceBoton href={`/admin/farmacias/${farmacia.id}`} variante="secundario" className="flex-1">
-          Editar
-        </EnlaceBoton>
-        <Boton type="button" variante="secundario" onClick={alEliminar} className="text-rojo-700">
-          Eliminar
-        </Boton>
-      </div>
+      {puedeEditar || puedeEliminar ? (
+        <div className="flex gap-2">
+          {puedeEditar ? (
+            <EnlaceBoton href={`/admin/farmacias/${farmacia.id}`} variante="secundario" className="flex-1">
+              Editar
+            </EnlaceBoton>
+          ) : null}
+          {puedeEliminar ? (
+            <Boton type="button" variante="secundario" onClick={alEliminar} className="text-rojo-700">
+              Eliminar
+            </Boton>
+          ) : null}
+        </div>
+      ) : null}
     </Tarjeta>
   );
 }

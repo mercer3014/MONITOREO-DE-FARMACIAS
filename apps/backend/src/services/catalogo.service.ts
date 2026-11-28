@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { CatalogosPublicos } from '../models/catalogo.model.js';
+import type { CampoActivo, CatalogosPublicos } from '../models/catalogo.model.js';
 import { CatalogoRepository } from '../repositories/catalogo.repository.js';
 import { ErrorAplicacion } from '../common/error-aplicacion.js';
 
@@ -9,6 +9,10 @@ export class CatalogoService {
 
   listarPublicos(): Promise<CatalogosPublicos> {
     return this.catalogos.listarPublicos();
+  }
+
+  camposActivos(codigos: string[]): Promise<CampoActivo[]> {
+    return this.catalogos.camposActivos(codigos);
   }
 
   async idEstado(codigo: string): Promise<number> {

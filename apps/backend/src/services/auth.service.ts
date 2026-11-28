@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { argon2id, hash, verify } from 'argon2';
-import type { InicioSesion } from '../dtos/auth.dto.js';
+import type { CambiarMiContrasena, InicioSesion } from '../dtos/auth.dto.js';
 import type { ContextoCliente, TokensEmitidos } from '../models/sesion.model.js';
 import type { UsuarioCuenta, UsuarioSesion } from '../models/usuario.model.js';
 import { SesionRepository } from '../repositories/sesion.repository.js';
 import { UsuarioRepository } from '../repositories/usuario.repository.js';
 import { DURACION_RENOVACION_MS } from '../security/cookies.js';
 import { ErrorAplicacion } from '../common/error-aplicacion.js';
+import { AuditoriaService } from './auditoria.service.js';
 import { TokenService } from './token.service.js';
 
 const MAX_INTENTOS = 5;
@@ -26,6 +27,7 @@ export class AuthService {
     private readonly usuarios: UsuarioRepository,
     private readonly sesiones: SesionRepository,
     private readonly tokens: TokenService,
+    private readonly auditoria: AuditoriaService,
   ) {}
 
   async iniciar(
@@ -35,6 +37,7 @@ export class AuthService {
     const usuario = await this.usuarios.buscarPorCorreo(datos.correo);
     if (!usuario) {
       await verify(await senuelo(), datos.contrasena).catch(() => false);
+      await this.registrarFallo(datos.correo, null, cliente.ip);
       throw this.credenciales();
     }
 
@@ -52,11 +55,20 @@ export class AuthService {
         const hasta = intentos >= MAX_INTENTOS ? new Date(Date.now() + BLOQUEO_MS) : null;
         await this.usuarios.guardarIntentos(usuario.id, intentos, hasta);
       }
+      await this.registrarFallo(datos.correo, usuario.id, cliente.ip);
       throw this.credenciales();
     }
 
     await this.usuarios.registrarAcceso(usuario.id);
     const tokens = await this.emitir(usuario, cliente);
+    await this.auditoria.registrar({
+      usuarioId: usuario.id,
+      accion: 'sesion.iniciar',
+      entidad: 'sesion',
+      entidadId: null,
+      datos: { correo: usuario.correo },
+      ip: cliente.ip,
+    });
     return { usuario: this.publico(usuario), tokens };
   }
 
@@ -86,18 +98,59 @@ export class AuthService {
     return { usuario: this.publico(cuenta), tokens: { acceso, renovar: renovar.token } };
   }
 
-  async cerrar(tokenPlano: string | undefined): Promise<void> {
+  async cerrar(tokenPlano: string | undefined, ip?: string | null): Promise<void> {
     if (!tokenPlano) return;
+    const guardada = await this.sesiones.buscarPorHash(this.tokens.hash(tokenPlano));
+    if (!guardada || guardada.revocadaEn) return;
     await this.sesiones.revocarPorHash(this.tokens.hash(tokenPlano));
+    await this.auditoria.registrar({
+      usuarioId: guardada.usuarioId,
+      accion: 'sesion.cerrar',
+      entidad: 'sesion',
+      entidadId: guardada.id,
+      datos: null,
+      ip,
+    });
+  }
+
+  /**
+   * Verifica la contraseña actual, guarda la nueva y deja vigente solo la sesión de esta cookie.
+   * Sin cookie de renovación no se distingue la sesión actual y se revocan todas.
+   */
+  async cambiarContrasena(
+    usuarioId: string,
+    datos: CambiarMiContrasena,
+    cliente: ContextoCliente,
+    refreshPlano?: string,
+  ): Promise<void> {
+    const cuenta = await this.usuarios.buscarAuthPorId(usuarioId);
+    if (!cuenta || !this.cuentaVigente(cuenta)) throw this.sesionInvalida();
+    let coincide = false;
+    try {
+      coincide = await verify(cuenta.contrasenaHash, datos.actual);
+    } catch {
+      coincide = false;
+    }
+    if (!coincide) throw this.credenciales();
+    const contrasenaHash = await hash(datos.nueva, { type: argon2id });
+    await this.usuarios.guardarContrasena(usuarioId, contrasenaHash, {
+      debeCambiarContrasena: false,
+      limpiarBloqueo: false,
+    });
+    await this.sesiones.revocarOtras(usuarioId, refreshPlano ? this.tokens.hash(refreshPlano) : undefined);
+    await this.auditoria.registrar({
+      usuarioId,
+      accion: 'sesion.cambiar_contrasena',
+      entidad: 'usuario',
+      entidadId: usuarioId,
+      datos: null,
+      ip: cliente.ip,
+    });
   }
 
   /**
    * Revoca todas las sesiones vigentes del usuario.
-   *
-   * La operación que desactive una cuenta (todavía no existe) debe llamarlo
-   * en el mismo paso en que pone `activo = false`. El guard y `renovar` ya
-   * rechazan cuentas inactivas o bloqueadas; este método evita que un token
-   * de renovación anterior vuelva a servir si la cuenta se reactiva.
+   * La desactivación y el restablecimiento de contraseña lo llaman en el mismo paso.
    */
   revocarTodas(usuarioId: string): Promise<void> {
     return this.sesiones.revocarTodas(usuarioId);
@@ -129,7 +182,26 @@ export class AuthService {
   }
 
   private publico(usuario: UsuarioSesion): UsuarioSesion {
-    return { id: usuario.id, nombre: usuario.nombre, correo: usuario.correo, rol: usuario.rol };
+    return {
+      id: usuario.id,
+      nombre: usuario.nombre,
+      correo: usuario.correo,
+      rol: usuario.rol,
+      permisos: usuario.permisos,
+      esSistema: usuario.esSistema,
+      debeCambiarContrasena: usuario.debeCambiarContrasena,
+    };
+  }
+
+  private registrarFallo(correo: string, usuarioId: string | null, ip?: string | null): Promise<void> {
+    return this.auditoria.registrar({
+      usuarioId,
+      accion: 'sesion.fallida',
+      entidad: 'sesion',
+      entidadId: null,
+      datos: { correo },
+      ip,
+    });
   }
 
   private credenciales(): ErrorAplicacion {

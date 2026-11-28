@@ -57,6 +57,7 @@ async function leerSemilla(): Promise<FarmaciaPublica[]> {
       nombre,
       valor: f.caracteristicas[codigo] ?? null,
     })),
+    campos: [],
     actualizadoEn: f.reportadoEn,
   }));
 }

@@ -1,4 +1,4 @@
-import type { FarmaciaPublica } from "@farmacia/shared";
+import type { FarmaciaPublica, ValorCampo } from "@farmacia/shared";
 import { ArrowSquareOut, NavigationArrow } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
 import { EnlaceExterno } from "@/components/ui/Boton";
@@ -8,6 +8,7 @@ import {
   colorSeguro,
   enlaceComoLlegar,
   enlaceGoogleMaps,
+  fechaCorta,
   fechaLarga,
   nombreVisible,
   textoCoordenadas,
@@ -24,6 +25,68 @@ type Props = {
 };
 
 const TONO = { Sí: "si", No: "no", "Sin dato": "sinDato" } as const;
+
+function InformacionAdicional({ campos }: { campos: ValorCampo[] | undefined }) {
+  if (!campos || campos.length === 0) return null;
+  return (
+    <section aria-label="Información adicional">
+      <h3 className="mb-1 text-lg font-bold">Información adicional</h3>
+      <dl className="border-t border-gris-200">
+        {campos.map((campo) => (
+          <div key={campo.codigo} className="border-b border-gris-200 py-2.5">
+            <dt className="text-sm">{campo.etiqueta}</dt>
+            <dd className="mt-1 text-sm break-words whitespace-pre-wrap">
+              <ValorPublico campo={campo} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function ValorPublico({ campo }: { campo: ValorCampo }) {
+  if (campo.tipo === "telefono") {
+    const destino = campo.valor.replace(/[^\d+]/g, "");
+    return (
+      <a href={`tel:${destino}`} className="enlace-texto inline-flex min-h-11 items-center">
+        {campo.valor}
+      </a>
+    );
+  }
+  if (campo.tipo === "url") {
+    const href = enlaceHttp(campo.valor);
+    if (!href) return campo.valor;
+    return (
+      <a
+        href={href}
+        className="enlace-texto inline-flex min-h-11 items-center break-all"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {campo.valor}
+        <span className="sr-only"> (se abre en una pestaña nueva)</span>
+      </a>
+    );
+  }
+  if (campo.tipo === "si_no") {
+    if (campo.valor === "si") return "Sí";
+    if (campo.valor === "no") return "No";
+    return campo.valor;
+  }
+  if (campo.tipo === "fecha") return <span className="tabular-nums">{fechaCorta(campo.valor)}</span>;
+  return campo.valor;
+}
+
+function enlaceHttp(valor: string): string | null {
+  try {
+    const url = new URL(valor);
+    if (url.protocol === "http:" || url.protocol === "https:") return url.href;
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export function FichaFarmacia({ farmacia, nivelTitulo: Titulo = "h2", enlazarFicha }: Props) {
   const nombre = nombreVisible(farmacia.nombre);
@@ -94,6 +157,8 @@ export function FichaFarmacia({ farmacia, nivelTitulo: Titulo = "h2", enlazarFic
           </div>
         </dl>
       </section>
+
+      <InformacionAdicional campos={farmacia.campos} />
 
       <dl className="grid gap-1 text-xs text-gris-600">
         <div className="flex flex-wrap gap-x-1.5">

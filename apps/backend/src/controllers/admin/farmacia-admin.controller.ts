@@ -12,28 +12,30 @@ import {
 import type { UsuarioSesion } from '../../models/usuario.model.js';
 import { FarmaciaService } from '../../services/farmacia.service.js';
 import { UsuarioActual } from '../../security/decorators/usuario-actual.decorator.js';
-import { Roles } from '../../security/decorators/roles.decorator.js';
+import { Permisos } from '../../security/decorators/permisos.decorator.js';
 import { JwtAuthGuard } from '../../security/guards/jwt-auth.guard.js';
-import { RolesGuard } from '../../security/guards/roles.guard.js';
+import { PermisosGuard } from '../../security/guards/permisos.guard.js';
 
 @Controller('admin/farmacias')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('administrador', 'editor')
+@UseGuards(JwtAuthGuard, PermisosGuard)
 export class FarmaciaAdminController {
   constructor(private readonly farmacias: FarmaciaService) {}
 
   @Get()
+  @Permisos('farmacias.ver')
   listar(@Query({ schema: esquemaFiltroFarmacias }) filtro: FiltroFarmacias) {
     return this.farmacias.listarAdmin(filtro);
   }
 
   @Get(':id')
+  @Permisos('farmacias.ver')
   obtener(@Param('id', { schema: esquemaId }) id: string) {
     return this.farmacias.obtenerAdmin(id);
   }
 
   @Post()
   @HttpCode(201)
+  @Permisos('farmacias.crear')
   crear(
     @Body({ schema: esquemaCrearFarmacia }) cuerpo: CrearFarmacia,
     @UsuarioActual() usuario: UsuarioSesion,
@@ -43,6 +45,7 @@ export class FarmaciaAdminController {
   }
 
   @Patch(':id')
+  @Permisos('farmacias.editar')
   actualizar(
     @Param('id', { schema: esquemaId }) id: string,
     @Body({ schema: esquemaActualizarFarmacia }) cuerpo: ActualizarFarmacia,
@@ -53,7 +56,7 @@ export class FarmaciaAdminController {
   }
 
   @Delete(':id')
-  @Roles('administrador')
+  @Permisos('farmacias.eliminar')
   @HttpCode(200)
   eliminar(
     @Param('id', { schema: esquemaId }) id: string,

@@ -1,1 +1,1 @@
-export { esquemaInicioSesion, type InicioSesion } from '@farmacia/shared';
+export { esquemaInicioSesion, esquemaCambiarMiContrasena, type InicioSesion, type CambiarMiContrasena } from '@farmacia/shared';

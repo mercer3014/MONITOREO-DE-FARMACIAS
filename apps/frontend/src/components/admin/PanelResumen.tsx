@@ -9,6 +9,8 @@ import { Tarjeta } from "@/components/ui/Tarjeta";
 import { entero, fechaLarga, nombreVisible } from "@/lib/formato";
 import { ETIQUETAS_ESTADO } from "@/lib/estados-farmacia";
 import { Insignia } from "@/components/ui/Insignia";
+import { RequierePermiso } from "@/components/admin/RequierePermiso";
+import { useSesion } from "@/hooks/admin/useSesion";
 import { listarFarmacias, obtenerResumen } from "@/services/admin/farmacia.service";
 
 type Cifras = {
@@ -17,6 +19,15 @@ type Cifras = {
 };
 
 export function PanelResumen() {
+  return (
+    <RequierePermiso permiso="farmacias.ver">
+      <Contenido />
+    </RequierePermiso>
+  );
+}
+
+function Contenido() {
+  const { puede } = useSesion();
   const [cifras, setCifras] = useState<Cifras | null>(null);
   const [error, setError] = useState<string>();
 
@@ -50,9 +61,11 @@ export function PanelResumen() {
           <h1 className="text-titulo-3 font-bold">Resumen</h1>
           <p className="text-sm text-gris-600">Panel de trabajo del relevamiento</p>
         </div>
-        <EnlaceBoton href="/admin/farmacias/nueva" variante="primario">
-          Marcar farmacia
-        </EnlaceBoton>
+        {puede("farmacias.crear") ? (
+          <EnlaceBoton href="/admin/farmacias/nueva" variante="primario">
+            Marcar farmacia
+          </EnlaceBoton>
+        ) : null}
       </header>
 
       <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -69,12 +82,16 @@ export function PanelResumen() {
             <li key={f.id}>
               <Tarjeta className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                 <div>
-                  <Link
-                    href={`/admin/farmacias/${f.id}`}
-                    className="font-semibold text-rojo-600 underline-offset-2 hover:underline"
-                  >
-                    {f.codigo}
-                  </Link>
+                  {puede("farmacias.editar") ? (
+                    <Link
+                      href={`/admin/farmacias/${f.id}`}
+                      className="font-semibold text-rojo-600 underline-offset-2 hover:underline"
+                    >
+                      {f.codigo}
+                    </Link>
+                  ) : (
+                    <span className="font-semibold">{f.codigo}</span>
+                  )}
                   <p className="text-sm">{nombreVisible(f.nombre)}</p>
                   <p className="text-xs text-gris-600">{fechaLarga(f.creadoEn)}</p>
                 </div>

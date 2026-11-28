@@ -1,3 +1,5 @@
+import type { TipoCampo } from '@farmacia/shared';
+
 export interface CaracteristicaCatalogo {
   codigo: string;
   nombre: string;
@@ -11,16 +13,33 @@ export interface NivelRiesgoCatalogo {
   orden: number;
 }
 
+export interface CampoPublicoCatalogo {
+  codigo: string;
+  etiqueta: string;
+  tipo: TipoCampo;
+  opciones: string[] | null;
+}
+
+export interface CampoActivo {
+  id: number;
+  codigo: string;
+  etiqueta: string;
+  tipo: TipoCampo;
+  opciones: string[] | null;
+  visiblePublico: boolean;
+}
+
 export interface CatalogosPublicos {
   caracteristicas: CaracteristicaCatalogo[];
   nivelesRiesgo: NivelRiesgoCatalogo[];
+  campos: CampoPublicoCatalogo[];
 }
 
 export interface RegistroAuditoria {
-  usuarioId: string;
-  accion: 'crear' | 'actualizar' | 'eliminar';
+  usuarioId: string | null;
+  accion: string;
   entidad: string;
-  entidadId: string;
+  entidadId?: string | null;
   datos?: Record<string, unknown> | null;
   ip?: string | null;
 }
